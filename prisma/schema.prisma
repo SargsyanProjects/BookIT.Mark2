@@ -1,0 +1,267 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+  DRIVER
+}
+
+enum OrderType {
+  TOUR
+  TRANSFER
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELED
+}
+
+model User {
+  id            String       @id @default(cuid())
+  email         String       @unique
+  password      String
+  firstName     String
+  lastName      String
+  phone         String?
+  role          UserRole     @default(USER)
+  isBlocked     Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  
+  orders        Order[]
+  driverProfile DriverProfile?
+}
+
+model DriverProfile {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  licenseNumber String
+  isAvailable   Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  vehicle       Vehicle?
+  orders        Order[]
+}
+
+model Vehicle {
+  id            String   @id @default(cuid())
+  driverId      String   @unique
+  driver        DriverProfile @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  make          String
+  model         String
+  year          Int
+  color         String
+  licensePlate  String   @unique
+  capacity      Int
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Location {
+  id          String   @id @default(cuid())
+  name        String
+  nameEn      String?
+  nameRu      String?
+  description String?  @db.Text
+  descriptionEn String? @db.Text
+  descriptionRu String? @db.Text
+  latitude    Float
+  longitude   Float
+  imageUrl    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  tourLocations TourLocation[]
+}
+
+model Tour {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String
+  nameEn      String?
+  nameRu      String?
+  description String   @db.Text
+  descriptionEn String? @db.Text
+  descriptionRu String? @db.Text
+  duration    Int      // days
+  price       Float
+  imageUrl    String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  locations   TourLocation[]
+  orderItems  OrderItemTour[]
+}
+
+model TourLocation {
+  id         String   @id @default(cuid())
+  tourId     String
+  locationId String
+  order      Int      @default(0)
+  tour       Tour     @relation(fields: [tourId], references: [id], onDelete: Cascade)
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  
+  @@unique([tourId, locationId])
+  @@index([tourId])
+}
+
+model Hotel {
+  id              String   @id @default(cuid())
+  name            String
+  address         String
+  city            String   @default("Yerevan")
+  latitude        Float
+  longitude       Float
+  googlePlaceId   String?  @unique
+  phone           String?
+  website         String?
+  rating          Float?
+  imageUrl        String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  transferRoutesFrom TransferRoute[] @relation("HotelFrom")
+  transferRoutesTo   TransferRoute[] @relation("HotelTo")
+}
+
+model TransferRoute {
+  id            String   @id @default(cuid())
+  name          String
+  nameEn        String?
+  nameRu        String?
+  fromLocation  String
+  fromLocationEn String?
+  fromLocationRu String?
+  toLocation    String
+  toLocationEn  String?
+  toLocationRu  String?
+  distance      Float    // km
+  duration      Int      // minutes
+  isActive      Boolean  @default(true)
+  isHotelRoute  Boolean  @default(false) // true if this is airport-hotel or hotel-airport
+  fromHotelId   String?   // If fromLocation is a hotel
+  toHotelId     String?   // If toLocation is a hotel
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  fromHotel     Hotel?   @relation("HotelFrom", fields: [fromHotelId], references: [id], onDelete: SetNull)
+  toHotel       Hotel?   @relation("HotelTo", fields: [toHotelId], references: [id], onDelete: SetNull)
+  pricing       VehicleTypePricing[]
+  orderItems    OrderItemTransfer[]
+  
+  @@index([fromHotelId])
+  @@index([toHotelId])
+  @@index([isHotelRoute])
+}
+
+model VehicleTypePricing {
+  id              String   @id @default(cuid())
+  routeId         String
+  route           TransferRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  vehicleType     String   // e.g., "Sedan", "SUV", "Van"
+  price           Float
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@unique([routeId, vehicleType])
+  @@index([routeId])
+}
+
+model Order {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id])
+  driverId      String?
+  driver        DriverProfile? @relation(fields: [driverId], references: [id])
+  type          OrderType
+  status        OrderStatus @default(PENDING)
+  totalAmount   Float
+  notes         String?  @db.Text
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  tourItems     OrderItemTour[]
+  transferItems OrderItemTransfer[]
+  statusHistory OrderStatusHistory[]
+}
+
+model OrderItemTour {
+  id          String   @id @default(cuid())
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  tourId      String
+  tour        Tour     @relation(fields: [tourId], references: [id])
+  quantity    Int      @default(1)
+  price       Float
+  startDate   DateTime
+  endDate     DateTime
+  createdAt   DateTime @default(now())
+}
+
+model OrderItemTransfer {
+  id            String   @id @default(cuid())
+  orderId       String
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  routeId       String
+  route         TransferRoute @relation(fields: [routeId], references: [id])
+  vehicleType   String
+  price         Float
+  transferDate  DateTime
+  flightNumber  String?
+  pickupTime    DateTime
+  passengerName String?
+  createdAt     DateTime @default(now())
+}
+
+model OrderStatusHistory {
+  id          String      @id @default(cuid())
+  orderId     String
+  order       Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status      OrderStatus
+  changedBy   String      // userId or "SYSTEM"
+  notes       String?     @db.Text
+  createdAt   DateTime    @default(now())
+  
+  @@index([orderId])
+  @@index([createdAt])
+}
+
+model Banner {
+  id          String   @id @default(cuid())
+  title       String
+  titleEn     String?
+  titleRu     String?
+  description String?  @db.Text
+  descriptionEn String? @db.Text
+  descriptionRu String? @db.Text
+  imageUrl    String
+  linkUrl     String?
+  isActive    Boolean  @default(true)
+  displayOrder Int     @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@index([displayOrder])
+  @@index([isActive])
+}
+
+
+
